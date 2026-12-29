@@ -15,3 +15,5 @@
 
 # goreleaser dist
 dist/
+/out/
+__pycache__/

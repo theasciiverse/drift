@@ -15,13 +15,13 @@ var show = []struct{ scene, theme string }{
 	{"life", "gruvbox"},
 	{"rain", "mono"},
 	{"maze", "catppuccin"},
-	{"starfield", "nord"},
 	{"pipes", "dracula"},
 	{"boids", "gruvbox"},
+	{"starfield", "wildberries"},
 	{"clock", "rosepine"},
 	{"constellation", "cosmic"},
-	{"particles", "wildberries"},
 	{"dvd", "catppuccin"},
+	{"particles", "nord"},
 }
 
 // Show returns every scene in the order of the showcase.
