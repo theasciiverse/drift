@@ -137,8 +137,8 @@ def run(job):
 
 
 if __name__ == "__main__":
-    jobs = [("runs_by_itself",), ("keys",), ("colors",), ("screensaver",), ("words",)]
-    jobs += [] if WINDOWS else [("signals",)]
+    jobs = [("runs_by_itself",), ("keys",), ("screensaver",), ("words",)]
+    jobs += [] if WINDOWS else [("signals",), ("colors",)]  # a Windows console is always in 24 bits
     jobs += [("scene", name, *size) for size in ((80, 24), (140, 45)) for name in SCENES]
     # processes, not threads: reading the plasma takes pyte all of a core
     with concurrent.futures.ProcessPoolExecutor(6) as pool:
