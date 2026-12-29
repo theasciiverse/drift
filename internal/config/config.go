@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -461,10 +462,17 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// Path returns the config file path: in XDG_CONFIG_HOME, else ~/.config.
+// Path returns the config file path: in XDG_CONFIG_HOME, else ~/.config, on
+// Windows else %APPDATA%.
 func Path() (string, error) {
 	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
+	if base == "" && runtime.GOOS == "windows" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		base = dir
+	} else if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
