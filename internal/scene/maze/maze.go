@@ -79,7 +79,8 @@ func (m *Maze) reset() {
 	for x := range m.walls {
 		m.walls[x] = make([]bool, m.h)
 		for y := range m.walls[x] {
-			m.walls[x][y] = true
+			// in a window with an even side the last line stays free, not solid wall
+			m.walls[x][y] = x <= 2*m.mw && y <= 2*m.mh
 		}
 	}
 
