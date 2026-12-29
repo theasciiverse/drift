@@ -16,7 +16,8 @@ date=$(git log -1 --format=%cs)
 licenses() {
   go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . |
     sort -u | while read -r path version dir; do
-      for file in "$dir"/LICENSE*; do
+      for file in "$dir"/LICENSE* "$dir"/COPYING*; do
+        [ -f "$file" ] || continue
         printf '=== %s %s ===\n\n' "$path" "$version"
         cat "$file"
         echo
