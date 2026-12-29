@@ -515,7 +515,7 @@ func (e *Engine) buildScenes() []scene.Scene {
 		if s := scenes.ByName(name, e.cfg.Scene); s != nil {
 			result = append(result, s)
 		} else {
-			fmt.Fprintf(os.Stderr, "drift: unknown scene %q (ignored) — run 'drift list scenes' to see available scenes\n", name)
+			fmt.Fprintf(os.Stderr, "drift: unknown scene %q (ignored), run 'drift list scenes' to see available scenes\n", name)
 		}
 	}
 	if len(result) == 0 {

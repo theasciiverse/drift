@@ -42,24 +42,14 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "drift",
-	Short: "Terminal screensaver and ambient visualiser",
-	Long: `drift renders beautiful ASCII animations when your terminal is idle.
+	Short: "Terminal screensaver and quiet moving pictures",
+	Long: `drift fills your terminal with quiet moving pictures: planets, waves, a
+growing bonsai, plasma, rain.
 
-Set it up in your shell and it activates automatically after a configurable
-period of inactivity — press any key to resume your session.
+'drift' plays them in a random order until you press any key.
+'drift --showcase' plays them as a show that you steer with the keys.
 
-Shell integration:
-
-  # Zsh — add to ~/.zshrc
-  eval "$(drift shell-init zsh)"
-
-  # Bash — add to ~/.bashrc
-  eval "$(drift shell-init bash)"
-
-  # Fish — add to ~/.config/fish/conf.d/drift.fish
-  drift shell-init fish | source
-
-Run 'drift list scenes' and 'drift list themes' to explore what's available.`,
+Run 'drift list scenes' and 'drift list themes' to see what there is.`,
 	RunE:         runEngine,
 	SilenceUsage: true, // don't print usage on error, it obscures the message
 }
@@ -73,7 +63,10 @@ func init() {
 	f.BoolVar(&flagShowcase, "showcase", false, "run continuously; ↑↓/ws=scene  ←→/ad=theme  esc=quit")
 	f.BoolVar(&flagExitOnMouse, "exit-on-mouse", false, "quit on mouse click (disables terminal text selection)")
 
-	rootCmd.AddCommand(shellInitCmd)
+	// no shell hooks of any kind, and started by a double click on Windows too
+	rootCmd.CompletionOptions.DisableDefaultCmd = true
+	cobra.MousetrapHelpText = ""
+
 	rootCmd.AddCommand(listCmd)
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(configCmd)
@@ -111,35 +104,6 @@ func runEngine(cmd *cobra.Command, _ []string) error {
 	return e.Run()
 }
 
-var shellInitCmd = &cobra.Command{
-	Use:       "shell-init <shell>",
-	Short:     "Print shell integration code",
-	Long:      "Print the shell integration snippet for the given shell.\nSource it from your rc file to enable idle activation.\n\nSupported shells: zsh, bash, fish",
-	Args:      cobra.ExactArgs(1),
-	ValidArgs: []string{"zsh", "bash", "fish"},
-	RunE: func(_ *cobra.Command, args []string) error {
-		snippet, err := shellSnippet(args[0])
-		if err != nil {
-			return err
-		}
-		fmt.Print(snippet)
-		return nil
-	},
-}
-
-func shellSnippet(shell string) (string, error) {
-	switch shell {
-	case "zsh":
-		return zshSnippet, nil
-	case "bash":
-		return bashSnippet, nil
-	case "fish":
-		return fishSnippet, nil
-	default:
-		return "", fmt.Errorf("unsupported shell %q — choose from: zsh, bash, fish", shell)
-	}
-}
-
 var listCmd = &cobra.Command{
 	Use:   "list <scenes|themes>",
 	Short: "List available scenes or themes",
@@ -172,7 +136,7 @@ var listCmd = &cobra.Command{
 				fmt.Printf("  %-14s  %s\n", name, strings.Join(swatches, " "))
 			}
 		default:
-			return fmt.Errorf("unknown argument %q — use 'scenes' or 'themes'", args[0])
+			return fmt.Errorf("unknown argument %q: use 'scenes' or 'themes'", args[0])
 		}
 		return nil
 	},
@@ -202,7 +166,7 @@ var versionCmd = &cobra.Command{
 
 var configCmd = &cobra.Command{
 	Use:   "config",
-	Short: "Show or initialise the configuration file",
+	Short: "Show or create the configuration file",
 	Long: `Show the path to the active config file and print the effective configuration.
 
 Use --init to write a default config file (will not overwrite an existing one).`,
@@ -232,7 +196,7 @@ func showConfig() error {
 	}
 
 	if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
-		fmt.Printf("Config file: %s (not found — using defaults; run 'drift config --init' to create it)\n\n", path)
+		fmt.Printf("Config file: %s (not found, using defaults; run 'drift config --init' to create it)\n\n", path)
 	} else {
 		fmt.Printf("Config file: %s\n\n", path)
 	}
@@ -251,7 +215,7 @@ func initConfig() error {
 	if err := config.WriteDefault(); err != nil {
 		if os.IsExist(err) {
 			path, _ := config.Path() //nolint:errcheck
-			fmt.Printf("Config already exists at %s — not overwriting.\n", path)
+			fmt.Printf("Config already exists at %s, left as it is.\n", path)
 			return nil
 		}
 		return err
