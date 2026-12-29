@@ -88,14 +88,22 @@ func densityChar(v float64) rune {
 	}
 }
 
+// levels is how many steps the field is drawn in. Without steps nearly every
+// cell changes a little in every frame, and all of them are sent each time.
+const levels = 100
+
 func (p *Plasma) Draw(screen tcell.Screen) {
 	if p.w < 10 || p.h < 3 {
 		return
 	}
 	for cy := 0; cy < p.h; cy++ {
 		for cx := 0; cx < p.w; cx++ {
-			v := p.value(cx, cy)
-			screen.SetContent(cx, cy, densityChar(v), nil, p.color(v).Style())
+			v := math.Round(p.value(cx, cy)*levels) / levels
+			ch, style := densityChar(v), tcell.StyleDefault
+			if ch != ' ' {
+				style = p.color(v).Style()
+			}
+			screen.SetContent(cx, cy, ch, nil, style)
 		}
 	}
 }
