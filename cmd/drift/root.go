@@ -60,7 +60,7 @@ func init() {
 	f.StringVarP(&flagScene, "scene", "s", "", "lock to a specific scene (overrides config)")
 	f.IntVar(&flagFPS, "fps", 0, "target frame rate in Hz (overrides config)")
 	f.Float64Var(&flagDuration, "duration", 0, "seconds per scene when cycling, 0 = no cycling (overrides config)")
-	f.BoolVar(&flagShowcase, "showcase", false, "run continuously; ↑↓/ws=scene  ←→/ad=theme  esc=quit")
+	f.BoolVar(&flagShowcase, "showcase", false, "play the scenes as a show: n next, p previous, t theme, h hold, q quit")
 	f.BoolVar(&flagExitOnMouse, "exit-on-mouse", false, "quit on mouse click (disables terminal text selection)")
 
 	// no shell hooks of any kind, and started by a double click on Windows too
@@ -81,10 +81,13 @@ func runEngine(cmd *cobra.Command, _ []string) error {
 
 	if flagTheme != "" {
 		cfg.Engine.Theme = flagTheme
+		cfg.Engine.ThemeSet = true
 	}
 	if flagScene != "" {
 		cfg.Engine.Scenes = flagScene
-		cfg.Engine.CycleSeconds = 0
+		if !flagShowcase && !cfg.Engine.Showcase { // the showcase holds it instead
+			cfg.Engine.CycleSeconds = 0
+		}
 		cfg.Engine.Shuffle = false
 	}
 	if flagFPS > 0 {

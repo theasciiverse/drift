@@ -141,6 +141,15 @@ const (
 	transitionFadeIn                  // new scene brightens from black
 )
 
+const (
+	// autoTheme is the first of the showcase's themes: each scene in its own.
+	autoTheme = "auto"
+
+	hudStart = 6.0 // seconds that the keys show at the start
+	hudKey   = 3.0 // and after a key
+	keysHint = "n next   p previous   t theme   h hold   q quit"
+)
+
 type Engine struct {
 	cfg config.Config
 
@@ -154,8 +163,9 @@ type Engine struct {
 	shiftOX    int     // current x offset for OLED pixel shift
 	shiftOY    int     // current y offset for OLED pixel shift
 
-	themeNames []string // sorted theme names
+	themeNames []string // sorted theme names, after autoTheme
 	themeIdx   int      // index into themeNames
+	held       bool     // showcase: stay on this scene
 	hudTimer   float64  // seconds remaining to show the HUD overlay
 
 	allThemes map[string]scene.Theme // built-in + custom, resolved once at startup
@@ -171,7 +181,7 @@ func New(cfg config.Config) *Engine {
 
 // Run initialises the terminal and blocks until exit.
 // In normal mode any keypress or click exits.
-// In showcase mode navigation keys cycle scenes/themes and Escape exits.
+// In showcase mode the scenes follow one another too, and keys steer the show.
 // The terminal is fully restored on return regardless of how Run exits.
 func (e *Engine) Run() error {
 	if e.cfg.Engine.HideTmuxStatus && os.Getenv("TMUX") != "" {
@@ -209,24 +219,7 @@ func (e *Engine) Run() error {
 	e.theme = t
 
 	if e.cfg.Engine.Showcase {
-		e.scenes = scenes.All(e.cfg.Scene)
-		names := make([]string, 0, len(e.allThemes))
-		for k := range e.allThemes {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		e.themeNames = names
-		themeName := e.cfg.Engine.Theme
-		if themeName == "" {
-			themeName = "cosmic"
-		}
-		for i, n := range e.themeNames {
-			if n == themeName {
-				e.themeIdx = i
-				break
-			}
-		}
-		e.hudTimer = 3.0 // show controls on start
+		e.setupShowcase()
 	} else {
 		e.scenes = e.buildScenes()
 		if e.cfg.Engine.Shuffle {
@@ -240,7 +233,7 @@ func (e *Engine) Run() error {
 		return fmt.Errorf("no scenes available")
 	}
 
-	w, h := screen.Size()
+	w, h := size(screen)
 	e.scenes[e.cur].Init(w, h, e.theme)
 
 	// PollEvent blocks, so it runs in its own goroutine and sends into a channel.
@@ -284,6 +277,46 @@ func (e *Engine) Run() error {
 	}
 }
 
+// size is the size of the screen, never less than one cell: scenes pick random
+// places in it.
+func size(screen tcell.Screen) (w, h int) {
+	w, h = screen.Size()
+	return max(w, 1), max(h, 1)
+}
+
+// setupShowcase prepares the show: all scenes in the show's order, or the ones
+// named in the configuration. A single scene is where the show starts and stays;
+// the keys still lead to the others.
+func (e *Engine) setupShowcase() {
+	e.scenes = e.buildScenes()
+	if spec := e.cfg.Engine.Scenes; len(e.scenes) == 1 && spec != "all" {
+		first := e.scenes[0].Name()
+		e.scenes = scenes.Show(e.cfg.Scene)
+		e.cur = slices.IndexFunc(e.scenes, func(s scene.Scene) bool { return s.Name() == first })
+		e.held = true
+	}
+	e.themeNames = make([]string, 0, len(e.allThemes)+1)
+	for k := range e.allThemes {
+		e.themeNames = append(e.themeNames, k)
+	}
+	sort.Strings(e.themeNames)
+	e.themeNames = append([]string{autoTheme}, e.themeNames...)
+	if e.cfg.Engine.ThemeSet {
+		e.themeIdx = max(slices.Index(e.themeNames, e.cfg.Engine.Theme), 0)
+	}
+	e.theme = e.showTheme()
+	e.hudTimer = hudStart
+}
+
+// showTheme is the theme of the current scene in the showcase.
+func (e *Engine) showTheme() scene.Theme {
+	name := e.themeNames[e.themeIdx]
+	if e.themeIdx == 0 {
+		name = scenes.ThemeFor(e.scenes[e.cur].Name())
+	}
+	return e.allThemes[name]
+}
+
 // handleEvent returns true if drift should exit.
 func (e *Engine) handleEvent(ev tcell.Event, screen tcell.Screen, w, h *int) bool {
 	if e.cfg.Engine.Showcase {
@@ -293,7 +326,7 @@ func (e *Engine) handleEvent(ev tcell.Event, screen tcell.Screen, w, h *int) boo
 	case *tcell.EventKey, *tcell.EventMouse:
 		return true
 	case *tcell.EventResize:
-		*w, *h = screen.Size()
+		*w, *h = size(screen)
 		e.scenes[e.cur].Resize(*w, *h)
 		screen.Sync()
 	}
@@ -308,36 +341,40 @@ func (e *Engine) handleShowcaseEvent(ev tcell.Event, screen tcell.Screen, w, h *
 			return true
 		case tcell.KeyUp:
 			e.prevScene(*w, *h)
-			e.hudTimer = 3.0
-		case tcell.KeyDown:
+			e.hudTimer = hudKey
+		case tcell.KeyDown, tcell.KeyEnter:
 			e.nextScene(*w, *h)
-			e.hudTimer = 3.0
+			e.hudTimer = hudKey
 		case tcell.KeyLeft:
 			e.prevTheme(*w, *h)
-			e.hudTimer = 3.0
+			e.hudTimer = hudKey
 		case tcell.KeyRight:
 			e.nextTheme(*w, *h)
-			e.hudTimer = 3.0
+			e.hudTimer = hudKey
 		default:
 			switch ev.Rune() {
 			case 'q', 'Q':
 				return true
-			case 'w', 'W':
+			case 'w', 'W', 'p', 'P':
 				e.prevScene(*w, *h)
-				e.hudTimer = 3.0
-			case 's', 'S':
+				e.hudTimer = hudKey
+			case 's', 'S', 'n', 'N', ' ':
 				e.nextScene(*w, *h)
-				e.hudTimer = 3.0
+				e.hudTimer = hudKey
 			case 'a', 'A':
 				e.prevTheme(*w, *h)
-				e.hudTimer = 3.0
-			case 'd', 'D':
+				e.hudTimer = hudKey
+			case 'd', 'D', 't', 'T':
 				e.nextTheme(*w, *h)
-				e.hudTimer = 3.0
+				e.hudTimer = hudKey
+			case 'h', 'H':
+				e.held = !e.held
+				e.sceneAge = 0
+				e.hudTimer = hudKey
 			}
 		}
 	case *tcell.EventResize:
-		*w, *h = screen.Size()
+		*w, *h = size(screen)
 		e.scenes[e.cur].Resize(*w, *h)
 		screen.Sync()
 	}
@@ -345,37 +382,61 @@ func (e *Engine) handleShowcaseEvent(ev tcell.Event, screen tcell.Screen, w, h *
 }
 
 func (e *Engine) nextScene(w, h int) {
-	e.beginTransition((e.cur+1)%len(e.scenes), w, h)
+	e.beginTransition((e.target()+1)%len(e.scenes), w, h)
 }
 
 func (e *Engine) prevScene(w, h int) {
-	e.beginTransition((e.cur-1+len(e.scenes))%len(e.scenes), w, h)
+	e.beginTransition((e.target()-1+len(e.scenes))%len(e.scenes), w, h)
+}
+
+// target is the scene on its way in, or the current one.
+func (e *Engine) target() int {
+	if e.transition == transitionFadeOut {
+		return e.transitionNext
+	}
+	return e.cur
 }
 
 // beginTransition starts a fade-out toward next, or switches instantly when
-// fade_seconds = 0 or a transition is already in progress.
+// fade_seconds = 0. While a fade-out runs it only changes where that leads.
 func (e *Engine) beginTransition(next, w, h int) {
-	if e.cfg.Engine.FadeSeconds <= 0 || e.transition != transitionNone {
-		e.cur = next
-		e.sceneAge = 0
-		e.scenes[e.cur].Init(w, h, e.theme)
+	e.sceneAge = 0
+	if e.cfg.Engine.FadeSeconds <= 0 {
+		e.enter(next, w, h)
 		return
 	}
-	e.sceneAge = 0
 	e.transitionNext = next
+	switch e.transition {
+	case transitionNone:
+		e.transitionT = 0
+	case transitionFadeIn: // turn round at the same brightness
+		e.transitionT = e.cfg.Engine.FadeSeconds - e.transitionT
+	}
 	e.transition = transitionFadeOut
-	e.transitionT = 0
+}
+
+// enter makes a scene the current one.
+func (e *Engine) enter(next, w, h int) {
+	e.cur = next
+	e.sceneAge = 0
+	if e.cfg.Engine.Showcase {
+		e.theme = e.showTheme()
+	}
+	e.scenes[e.cur].Init(w, h, e.theme)
 }
 
 func (e *Engine) nextTheme(w, h int) {
 	e.themeIdx = (e.themeIdx + 1) % len(e.themeNames)
-	e.theme = e.allThemes[e.themeNames[e.themeIdx]]
-	e.scenes[e.cur].Init(w, h, e.theme)
+	e.changeTheme(w, h)
 }
 
 func (e *Engine) prevTheme(w, h int) {
 	e.themeIdx = (e.themeIdx - 1 + len(e.themeNames)) % len(e.themeNames)
-	e.theme = e.allThemes[e.themeNames[e.themeIdx]]
+	e.changeTheme(w, h)
+}
+
+func (e *Engine) changeTheme(w, h int) {
+	e.theme = e.showTheme()
 	e.scenes[e.cur].Init(w, h, e.theme)
 }
 
@@ -384,16 +445,22 @@ func (e *Engine) drawHUD(screen tcell.Screen, w, h int) {
 		return
 	}
 
-	hint := "  \u2191\u2193/ws scene   \u2190\u2192/ad theme   esc/q quit  "
-	status := fmt.Sprintf("  scene: %-14s \u00b7  theme: %s",
-		e.scenes[e.cur].Name(), e.themeNames[e.themeIdx])
+	theme := e.themeNames[e.themeIdx]
+	if e.themeIdx == 0 {
+		theme = fmt.Sprintf("%s (%s)", autoTheme, scenes.ThemeFor(e.scenes[e.target()].Name()))
+	}
+	hint := []rune("  " + keysHint)
+	status := []rune(fmt.Sprintf("  %-14s theme: %s", e.scenes[e.target()].Name(), theme))
+	if e.held {
+		status = append(status, []rune("   held")...)
+	}
 
 	bgDark := tcell.NewRGBColor(15, 15, 20)
 	statusStyle := tcell.StyleDefault.
 		Foreground(e.theme.Bright.Tcell()).
 		Background(bgDark)
 	hintStyle := tcell.StyleDefault.
-		Foreground(tcell.NewRGBColor(100, 100, 120)).
+		Foreground(tcell.NewRGBColor(150, 150, 170)).
 		Background(bgDark)
 
 	for x := range w {
@@ -439,10 +506,8 @@ func (e *Engine) handleTick(dt float64, screen tcell.Screen, w, h *int) {
 		switch e.transition {
 		case transitionFadeOut:
 			if e.transitionT >= dur {
-				e.cur = e.transitionNext
-				e.sceneAge = 0
-				*w, *h = screen.Size()
-				e.scenes[e.cur].Init(*w, *h, e.theme)
+				*w, *h = size(screen)
+				e.enter(e.transitionNext, *w, *h)
 				e.transitionT = 0
 				e.transition = transitionFadeIn
 			}
@@ -480,10 +545,10 @@ func (e *Engine) handleTick(dt float64, screen tcell.Screen, w, h *int) {
 	e.frame.flush()
 	screen.Show()
 
-	if !e.cfg.Engine.Showcase && e.cfg.Engine.CycleSeconds > 0 && len(e.scenes) > 1 {
+	if !e.held && e.cfg.Engine.CycleSeconds > 0 && len(e.scenes) > 1 {
 		e.sceneAge += dt
 		if e.sceneAge >= e.cfg.Engine.CycleSeconds && e.transition == transitionNone {
-			e.beginTransition((e.cur+1)%len(e.scenes), *w, *h)
+			e.nextScene(*w, *h)
 		}
 	}
 }
@@ -506,6 +571,9 @@ func (e *Engine) fadeAlpha() float64 {
 func (e *Engine) buildScenes() []scene.Scene {
 	spec := strings.TrimSpace(e.cfg.Engine.Scenes)
 	if spec == "" || spec == "all" {
+		if e.cfg.Engine.Showcase {
+			return scenes.Show(e.cfg.Scene)
+		}
 		return scenes.All(e.cfg.Scene)
 	}
 

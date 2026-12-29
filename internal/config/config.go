@@ -42,13 +42,16 @@ type EngineConfig struct {
 	// 0 disables the transition (instant cut).
 	FadeSeconds float64 `toml:"fade_seconds"`
 	// Scenes is a comma-separated list of scene names, or "all".
-	Scenes  string `toml:"scenes"`
-	Theme   string `toml:"theme"`
-	Shuffle bool   `toml:"shuffle"`
+	Scenes string `toml:"scenes"`
+	Theme  string `toml:"theme"`
+	// ThemeSet says that the player chose the theme; the showcase otherwise
+	// gives each scene its own.
+	ThemeSet bool `toml:"-"`
+	Shuffle  bool `toml:"shuffle"`
 	// runs `tmux set status off` while drift runs when inside tmux.
 	HideTmuxStatus bool `toml:"hide_tmux_status"`
-	// Showcase keeps running continuously; arrow/wasd keys cycle scenes and
-	// themes, Escape exits.
+	// Showcase plays the scenes as a show: keys go to the next or previous
+	// scene, change the theme, hold a scene, and quit.
 	Showcase bool `toml:"showcase"`
 	// OLEDShift nudges all scene content by 1 cell every 10 seconds, cycling a
 	// 3×3 grid, to reduce static pixel retention on OLED displays. Has no
@@ -160,7 +163,7 @@ func Default() *Config {
 	return &Config{
 		Engine: EngineConfig{
 			FPS:          30,
-			CycleSeconds: 60,
+			CycleSeconds: 30,
 			FadeSeconds:  0.3,
 			Scenes:       "all",
 			Theme:        "cosmic",
@@ -286,9 +289,11 @@ func Load() (*Config, error) {
 		return cfg, nil
 	}
 
-	if _, err := toml.DecodeFile(path, cfg); err != nil {
+	meta, err := toml.DecodeFile(path, cfg)
+	if err != nil {
 		return nil, err
 	}
+	cfg.Engine.ThemeSet = meta.IsDefined("engine", "theme")
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -456,7 +461,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// Path returns the config file path, respecting XDG_CONFIG_HOME.
+// Path returns the config file path: in XDG_CONFIG_HOME, else ~/.config.
 func Path() (string, error) {
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if base == "" {
@@ -506,10 +511,10 @@ const defaultTOML = `# drift configuration
 
 [engine]
 fps           = 30     # target frames per second
-cycle_seconds = 60     # seconds per scene, 0 = stay on one scene
+cycle_seconds = 30     # seconds per scene, 0 = stay on one scene
 fade_seconds  = 0.3   # fade-to-black duration between scenes, 0 = instant cut
 scenes        = "all"  # comma-separated list or "all"
-theme         = "cosmic" # cosmic | nord | dracula | catppuccin | gruvbox | forest | wildberries | mono | rosepine | ansi
+# theme       = "cosmic" # the theme of all scenes; the showcase otherwise picks one for each: cosmic | nord | dracula | catppuccin | gruvbox | forest | wildberries | mono | rosepine | ansi
 shuffle       = true   # randomize scene order
 hide_tmux_status = false  # tmux: hide status bar while displaying scene
 oled_shift       = false  # shift scene content by 1 cell every 10s to reduce OLED burn-in; only useful on bare OLED hardware
