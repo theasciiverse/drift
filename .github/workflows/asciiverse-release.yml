@@ -3,10 +3,9 @@
 # (Windows), plus a SHA256SUMS file, attached to a GitHub release
 # (hub/catalog/SCHEMA.md, release.source = "github").
 #
-# Tags look like v1.3.0+20261015-av.1: upstream's
-# version, the date of its last commit in it, then our packaging release.
-# It is pure Go, so with cgo off one Linux runner cross-builds every
-# target and the Linux binaries are static (named musl, the target av looks for
+# Tags look like v1.3.0+20261015-av.1: upstream's version, the date of its last
+# commit in it, then our packaging release.
+# It is pure Go, so with cgo off one Linux runner cross-builds every target and the Linux binaries are static (named musl, the target av looks for
 # first). Runs on such a tag, or by hand with one.
 
 name: asciiverse-release

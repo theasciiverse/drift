@@ -1,8 +1,8 @@
 # Installs a release through av, starts it and checks every scene and key
 # (play-check.py) on the six machines hub's smoke test uses, before the title is
-# in the public catalog. Afterwards hub's own smoke workflow does the first part. By hand: -f tag=v1.3.0+20261015-av.1
-
-# Started by hand, after a release, from the asciiverse branch.
+# in the public catalog. Afterwards hub's own smoke workflow does the first part.
+# Started by hand, after a release, from the asciiverse branch:
+# -f tag=v1.3.0+20261015-av.1
 
 name: asciiverse-smoke
 
