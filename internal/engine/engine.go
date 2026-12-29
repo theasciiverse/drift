@@ -6,9 +6,11 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -166,6 +168,7 @@ type Engine struct {
 	themeNames []string // sorted theme names, after autoTheme
 	themeIdx   int      // index into themeNames
 	held       bool     // showcase: stay on this scene
+	logTimer   float64  // seconds since the last state in the session log
 	hudTimer   float64  // seconds remaining to show the HUD overlay
 
 	allThemes map[string]scene.Theme // built-in + custom, resolved once at startup
@@ -198,6 +201,11 @@ func (e *Engine) Run() error {
 		return fmt.Errorf("init screen: %w", err)
 	}
 	defer screen.Fini()
+
+	// A window that closes, or a kill, gives the terminal back like q does.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
 
 	screen.SetStyle(tcell.StyleDefault)
 	screen.Clear()
@@ -235,6 +243,8 @@ func (e *Engine) Run() error {
 
 	w, h := size(screen)
 	e.scenes[e.cur].Init(w, h, e.theme)
+	session.Info("start", "cols", w, "rows", h, "colors", screen.Colors(), "term", os.Getenv("TERM"),
+		"showcase", e.cfg.Engine.Showcase, "scenes", len(e.scenes), "scene", e.scenes[e.cur].Name(), "theme", e.theme.Name)
 
 	// PollEvent blocks, so it runs in its own goroutine and sends into a channel.
 	events := make(chan tcell.Event, 16)
@@ -265,8 +275,12 @@ func (e *Engine) Run() error {
 
 	for {
 		select {
+		case sig := <-signals:
+			session.Info("quit", "signal", sig.String())
+			return nil
 		case ev := <-events:
 			if done := e.handleEvent(ev, screen, &w, &h); done {
+				session.Info("quit")
 				return nil
 			}
 		case now := <-ticker.C:
@@ -327,6 +341,7 @@ func (e *Engine) handleEvent(ev tcell.Event, screen tcell.Screen, w, h *int) boo
 		return true
 	case *tcell.EventResize:
 		*w, *h = size(screen)
+		session.Info("resize", "cols", *w, "rows", *h)
 		e.scenes[e.cur].Resize(*w, *h)
 		screen.Sync()
 	}
@@ -336,6 +351,7 @@ func (e *Engine) handleEvent(ev tcell.Event, screen tcell.Screen, w, h *int) boo
 func (e *Engine) handleShowcaseEvent(ev tcell.Event, screen tcell.Screen, w, h *int) bool {
 	switch ev := ev.(type) {
 	case *tcell.EventKey:
+		session.Debug("key", "name", ev.Name())
 		switch ev.Key() {
 		case tcell.KeyEscape, tcell.KeyCtrlC:
 			return true
@@ -375,6 +391,7 @@ func (e *Engine) handleShowcaseEvent(ev tcell.Event, screen tcell.Screen, w, h *
 		}
 	case *tcell.EventResize:
 		*w, *h = size(screen)
+		session.Info("resize", "cols", *w, "rows", *h)
 		e.scenes[e.cur].Resize(*w, *h)
 		screen.Sync()
 	}
@@ -423,6 +440,7 @@ func (e *Engine) enter(next, w, h int) {
 		e.theme = e.showTheme()
 	}
 	e.scenes[e.cur].Init(w, h, e.theme)
+	session.Info("scene", "name", e.scenes[e.cur].Name(), "theme", e.theme.Name)
 }
 
 func (e *Engine) nextTheme(w, h int) {
@@ -438,6 +456,7 @@ func (e *Engine) prevTheme(w, h int) {
 func (e *Engine) changeTheme(w, h int) {
 	e.theme = e.showTheme()
 	e.scenes[e.cur].Init(w, h, e.theme)
+	session.Info("theme", "name", e.theme.Name, "auto", e.themeIdx == 0)
 }
 
 func (e *Engine) drawHUD(screen tcell.Screen, w, h int) {
@@ -544,6 +563,12 @@ func (e *Engine) handleTick(dt float64, screen tcell.Screen, w, h *int) {
 
 	e.frame.flush()
 	screen.Show()
+
+	e.logTimer += dt
+	if e.logTimer >= 1 {
+		e.logTimer = 0
+		session.Debug("state", "scene", cur.Name(), "theme", e.theme.Name, "age", int(e.sceneAge), "held", e.held)
+	}
 
 	if !e.held && e.cfg.Engine.CycleSeconds > 0 && len(e.scenes) > 1 {
 		e.sceneAge += dt
