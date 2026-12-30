@@ -55,6 +55,9 @@ which file is in use.
 `LOG_LEVEL=info drift --showcase 2>drift.log` logs what happens, `debug` every key
 too.
 
+The `drift` command that av installs adds `--showcase` itself; `drift --showcase=false`
+is the random screensaver there.
+
 ## Building
 
 With [Go](https://go.dev/) 1.24 or newer: `go build -o out/drift .`. `go test ./...`
